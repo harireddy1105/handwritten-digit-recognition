@@ -151,6 +151,6 @@ The training script:
 
 ## Author
 
-**Harireddy Velpur**
+**VELPUR HARICHARAN REDDY**
 
 Built as a computer vision and machine learning portfolio project using Python, OpenCV, Scikit-learn, and Streamlit.
