@@ -1,14 +1,14 @@
-# ✍️ Handwritten Digit Recognition
+# Handwritten Digit Recognition
 
 A computer vision and machine learning project that recognizes handwritten digits from uploaded images using **OpenCV**, **K-Nearest Neighbors (KNN)**, and **Streamlit**.
 
-## 🚀 Live Demo
+## Live Demo
 
 Add your deployed Streamlit URL here after deployment:
 
 `https://your-app-name.streamlit.app/`
 
-## 📌 Project Overview
+## Project Overview
 
 The application accepts an image containing a handwritten digit and prepares it for a trained KNN classifier.
 
@@ -30,7 +30,7 @@ Predicted Digit (0–9)
 
 The Streamlit interface also displays the processed 28 × 28 image, prediction confidence/probabilities when supported by the model, and the top predictions.
 
-## 🧠 Model
+## Model
 
 **Algorithm:** K-Nearest Neighbors (KNN)
 
@@ -46,7 +46,7 @@ The model is saved with `joblib` as:
 mnist_knn_model.pkl
 ```
 
-## 🖼️ Image Preprocessing
+## Image Preprocessing
 
 The training and default inference preprocessing are intentionally kept simple and consistent:
 
@@ -57,7 +57,7 @@ The training and default inference preprocessing are intentionally kept simple a
 
 The application also contains an **experimental auto-crop option** for photographs where the handwritten digit occupies only part of the image. This option is an inference-time enhancement and does not change the trained KNN model.
 
-## 🛠️ Technologies Used
+## Technologies Used
 
 - Python
 - OpenCV
@@ -68,7 +68,7 @@ The application also contains an **experimental auto-crop option** for photograp
 - Pillow
 - Streamlit
 
-## 📂 Project Structure
+## Project Structure
 
 ```text
 handwritten-digit-recognition/
@@ -82,7 +82,7 @@ handwritten-digit-recognition/
 └── .gitignore
 ```
 
-## ⚙️ Run Locally
+## Run Locally
 
 ### 1. Clone the repository
 
@@ -112,7 +112,7 @@ streamlit run app.py
 
 The application will open in your browser.
 
-## 🧪 Model Training
+## Model Training
 
 The training workflow is documented in `Image.ipynb`.
 
@@ -129,7 +129,7 @@ The training script:
 - evaluates the model,
 - saves the trained model and metadata to `mnist_knn_model.pkl`.
 
-## 📊 Application Features
+## Application Features
 
 - Image upload
 - Grayscale conversion
@@ -141,7 +141,7 @@ The training script:
 - Responsive Streamlit dashboard
 - Model-processing explanation
 
-## 🔮 Future Improvements
+## Future Improvements
 
 - Improve preprocessing for real-world photographs
 - Add automatic perspective correction
@@ -151,7 +151,7 @@ The training script:
 - Add a confusion matrix and detailed model evaluation dashboard
 - Improve performance for low-quality camera images
 
-## 👨‍💻 Author
+## Author
 
 **Harireddy Velpur**
 
