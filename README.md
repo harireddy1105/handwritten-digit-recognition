@@ -4,9 +4,7 @@ A computer vision and machine learning project that recognizes handwritten digit
 
 ## Live Demo
 
-[Add your deployed Streamlit URL here after deployment:
-
-`https://your-app-name.streamlit.app/`](https://handwritten-digit-recognition-o8ny2tmm7ic8wqgj7mxmwd.streamlit.app/)
+(https://handwritten-digit-recognition-o8ny2tmm7ic8wqgj7mxmwd.streamlit.app/)
 
 ## Project Overview
 
