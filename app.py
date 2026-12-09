@@ -1,8 +1,7 @@
 import streamlit as st
-import cv2
 import numpy as np
 import joblib
-from PIL import Image
+from preprocessing import load_gray, preprocess_image
 
 # =========================================================
 # Page Configuration
@@ -129,201 +128,13 @@ def load_model():
 
 
 # =========================================================
-# Preprocessing
+# Preprocessing (see preprocessing.py)
 # =========================================================
-def notebook_preprocess(image_array):
-    """
-    Exact preprocessing used in the training notebook:
-    grayscale -> resize to 28x28 -> flatten.
-    """
-    resized = cv2.resize(
-        image_array,
-        (28, 28),
-        interpolation=cv2.INTER_AREA,
-    )
-    flattened = resized.flatten()
-    return resized, flattened
-
-
-def auto_crop_digit(image_array):
-    """
-    Experimental preprocessing for photographs.
-
-    Detects dark ink, removes most background, finds the complete
-    handwritten digit, and returns a crop.
-    """
-    blurred = cv2.GaussianBlur(image_array, (5, 5), 0)
-
-    # Dark ink -> white foreground.
-    _, mask = cv2.threshold(
-        blurred,
-        0,
-        255,
-        cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU,
-    )
-
-    # Remove tiny noise while preserving connected strokes.
-    kernel = np.ones((3, 3), np.uint8)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel, iterations=1)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
-
-    contours, _ = cv2.findContours(
-        mask,
-        cv2.RETR_EXTERNAL,
-        cv2.CHAIN_APPROX_SIMPLE,
-    )
-
-    h, w = image_array.shape
-    image_area = h * w
-
-    candidates = []
-
-    for contour in contours:
-        x, y, bw, bh = cv2.boundingRect(contour)
-        area = cv2.contourArea(contour)
-
-        if area < image_area * 0.0002:
-            continue
-
-        if bw < 10 or bh < 10:
-            continue
-
-        if bw > w * 0.80 or bh > h * 0.80:
-            continue
-
-        # Prefer contours that are reasonably large and near the center.
-        cx = x + bw / 2
-        cy = y + bh / 2
-
-        distance = np.sqrt(
-            ((cx - w / 2) / w) ** 2
-            + ((cy - h / 2) / h) ** 2
-        )
-
-        score = (bw * bh) / (1.0 + 2.5 * distance)
-        candidates.append((score, x, y, bw, bh))
-
-    if not candidates:
-        return None, None, False
-
-    _, x, y, bw, bh = max(candidates, key=lambda item: item[0])
-
-    # Use a generous crop around the detected digit.
-    pad = int(max(bw, bh) * 0.30)
-
-    x1 = max(0, x - pad)
-    y1 = max(0, y - pad)
-    x2 = min(w, x + bw + pad)
-    y2 = min(h, y + bh + pad)
-
-    crop_gray = image_array[y1:y2, x1:x2]
-    crop_mask = mask[y1:y2, x1:x2]
-
-    # Clean background using the detected ink mask.
-    # White background + dark ink is closer to typical digit-image format.
-    clean = np.full_like(crop_gray, 255)
-    clean[crop_mask > 0] = crop_gray[crop_mask > 0]
-
-    return clean, (x1, y1, x2, y2), True
-
-
-def normalize_digit(cropped):
-    """
-    Center the detected digit on a square canvas and resize to 28x28.
-    """
-    gray = cropped.copy()
-
-    # Re-threshold lightly so the page texture does not dominate.
-    blurred = cv2.GaussianBlur(gray, (3, 3), 0)
-    _, ink = cv2.threshold(
-        blurred,
-        0,
-        255,
-        cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU,
-    )
-
-    ys, xs = np.where(ink > 0)
-
-    if len(xs) > 0 and len(ys) > 0:
-        x1, x2 = xs.min(), xs.max() + 1
-        y1, y2 = ys.min(), ys.max() + 1
-
-        # Add small internal padding around actual ink.
-        pad = max(2, int(max(x2 - x1, y2 - y1) * 0.12))
-
-        x1 = max(0, x1 - pad)
-        y1 = max(0, y1 - pad)
-        x2 = min(gray.shape[1], x2 + pad)
-        y2 = min(gray.shape[0], y2 + pad)
-
-        gray = gray[y1:y2, x1:x2]
-
-    h, w = gray.shape
-    side = max(h, w)
-
-    canvas = np.full((side, side), 255, dtype=np.uint8)
-
-    y_offset = (side - h) // 2
-    x_offset = (side - w) // 2
-
-    canvas[
-        y_offset:y_offset + h,
-        x_offset:x_offset + w,
-    ] = gray
-
-    resized = cv2.resize(
-        canvas,
-        (28, 28),
-        interpolation=cv2.INTER_AREA,
-    )
-
-    return resized
-
-
 def preprocess_uploaded_image(uploaded_file, mode):
-    pil_image = Image.open(uploaded_file).convert("L")
-    image_array = np.array(pil_image)
+    gray = load_gray(uploaded_file)
+    return preprocess_image(gray, mode)
 
-    if mode == "Notebook preprocessing":
-        resized, flattened = notebook_preprocess(image_array)
 
-        return {
-            "original": image_array,
-            "cropped": image_array,
-            "processed": resized,
-            "features": flattened,
-            "detected": False,
-            "mode": "Notebook preprocessing",
-        }
-
-    cropped, bbox, detected = auto_crop_digit(image_array)
-
-    if detected and cropped is not None:
-        resized = normalize_digit(cropped)
-        flattened = resized.flatten()
-
-        return {
-            "original": image_array,
-            "cropped": cropped,
-            "processed": resized,
-            "features": flattened,
-            "bbox": bbox,
-            "detected": True,
-            "mode": "Auto-crop digit",
-        }
-
-    # Safe fallback.
-    resized, flattened = notebook_preprocess(image_array)
-
-    return {
-        "original": image_array,
-        "cropped": image_array,
-        "processed": resized,
-        "features": flattened,
-        "bbox": None,
-        "detected": False,
-        "mode": "Notebook preprocessing (fallback)",
-    }
 
 
 # =========================================================
@@ -353,14 +164,17 @@ with st.sidebar:
     preprocessing_mode = st.radio(
         "Choose image preprocessing",
         [
-            "Notebook preprocessing",
             "Auto-crop digit (experimental)",
+            "Notebook preprocessing",
         ],
         index=0,
         help=(
-            "Notebook preprocessing exactly follows the original training "
-            "workflow. Auto-crop is an experimental enhancement for photos "
-            "where the digit occupies only part of the image."
+            "Auto-crop finds the digit, removes the page background and "
+            "centres it like MNIST. Use it for photos and scans. Notebook "
+            "preprocessing is a plain resize, best for images that are "
+            "already a small, centred, MNIST-style digit. In both modes "
+            "dark-ink-on-light-paper images are inverted to match the "
+            "training data."
         ),
     )
 
@@ -377,19 +191,21 @@ with st.sidebar:
         steps = [
             "1️⃣ Upload image",
             "2️⃣ Convert to grayscale",
-            "3️⃣ Resize to 28 × 28",
-            "4️⃣ Flatten to 784 features",
-            "5️⃣ KNN prediction",
+            "3️⃣ Match MNIST polarity (white digit, black background)",
+            "4️⃣ Resize to 28 × 28",
+            "5️⃣ Flatten to 784 features",
+            "6️⃣ KNN prediction",
         ]
     else:
         steps = [
             "1️⃣ Upload image",
             "2️⃣ Convert to grayscale",
-            "3️⃣ Detect handwritten digit",
-            "4️⃣ Remove page background",
-            "5️⃣ Resize to 28 × 28",
-            "6️⃣ Flatten to 784 features",
-            "7️⃣ KNN prediction",
+            "3️⃣ Match MNIST polarity (white digit, black background)",
+            "4️⃣ Detect handwritten digit",
+            "5️⃣ Remove page background",
+            "6️⃣ Fit in 20 × 20 box, centre of mass on 28 × 28",
+            "7️⃣ Flatten to 784 features",
+            "8️⃣ KNN prediction",
         ]
 
     for step in steps:
@@ -452,7 +268,7 @@ else:
         # =================================================
         if preprocessing_mode == "Notebook preprocessing":
             st.success(
-                "✅ Image prepared using the same preprocessing used during training."
+                "✅ Image resized to 28 × 28 using the training pipeline."
             )
         elif result["detected"]:
             st.success(
@@ -461,11 +277,16 @@ else:
         else:
             st.warning(
                 "⚠️ Auto-crop could not reliably isolate the digit. "
-                "Notebook preprocessing was used instead."
+                "Plain resize was used instead, so the result may be unreliable."
             )
 
         st.caption(
-            f"Preprocessing mode: **{result['mode']}**"
+            f"Preprocessing mode: **{result['mode']}** · "
+            + (
+                "colors inverted to match MNIST (dark ink on light paper detected)"
+                if result["inverted"]
+                else "colors already match MNIST (light digit on dark background)"
+            )
         )
 
         # =================================================
@@ -486,7 +307,7 @@ else:
             if preprocessing_mode == "Notebook preprocessing":
                 st.markdown("**2. Grayscale Input**")
             else:
-                st.markdown("**2. Detected Digit**")
+                st.markdown("**2. Detected Digit (MNIST colors)**")
 
             st.image(
                 cropped,
@@ -523,7 +344,7 @@ else:
                     <div>Predicted Digit</div>
                     <div class="prediction">{prediction}</div>
                     <div class="confidence">
-                        Confidence: {confidence_text}
+                        Neighbor agreement: {confidence_text}
                     </div>
                 </div>
                 """,
@@ -557,7 +378,7 @@ else:
                 )
 
         with right:
-            st.subheader("📊 Class Probabilities")
+            st.subheader("📊 Neighbor Votes per Class")
 
             if probabilities is not None:
                 probability_data = {
@@ -572,6 +393,10 @@ else:
 
                 top_indices = np.argsort(probabilities)[::-1][:3]
 
+                st.caption(
+                    "KNN uses k = 5 neighbors, so these are vote shares "
+                    "(multiples of 20%), not calibrated confidence."
+                )
                 st.markdown("**Top 3 predictions**")
 
                 for rank, idx in enumerate(top_indices, start=1):
@@ -602,17 +427,20 @@ else:
             if preprocessing_mode == "Notebook preprocessing":
                 st.write(
                     """
-                    This mode uses the same inference preprocessing as the
-                    training notebook: grayscale → resize to 28 × 28 →
-                    flatten → KNN.
+                    This mode matches the training notebook: grayscale →
+                    resize to 28 × 28 → flatten → KNN, with one addition:
+                    images with a light background are inverted, because
+                    the training digits are white on black.
                     """
                 )
             else:
                 st.write(
                     """
-                    Auto-crop is an additional inference-time preprocessing
-                    step for photographed pages. It does not change the
-                    trained KNN model or the .pkl artifact.
+                    Auto-crop is inference-time preprocessing for photographed
+                    pages. It inverts the image to MNIST colors, isolates the
+                    digit, scales it into a 20 × 20 box and centres it by
+                    center of mass on a 28 × 28 canvas, as MNIST does. It does
+                    not change the trained KNN model or the .pkl artifact.
                     """
                 )
 
