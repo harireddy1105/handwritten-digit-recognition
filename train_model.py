@@ -1,25 +1,34 @@
 """
 Create the deployment model file used by app.py.
 
-This follows the same approach as the uploaded Image.ipynb:
 - Read grayscale images with OpenCV
 - Resize to 28 x 28
 - Flatten to 784 features
 - Use the image-folder name as the label
 - 80/20 stratified train/test split
-- KNeighborsClassifier()
+- KNeighborsClassifier (default k=5, or tuned with --tune)
+- Print accuracy, per-class precision/recall/F1 and a confusion matrix
 - Save the trained KNN model with joblib
+
+Note: the training digits are WHITE on a BLACK background. preprocessing.py
+converts uploaded photos to that same format at inference time.
+
+Usage:
+    python train_model.py          # same model as before (k=5)
+    python train_model.py --tune   # 5-fold search over k / weights / metric
 
 Expected project structure:
 
 project/
-├── Image.ipynb
 ├── MNIST.zip
 ├── train_model.py
+├── preprocessing.py
 ├── app.py
 ├── requirements.txt
 └── mnist_knn_model.pkl   <-- created by this script
 """
+
+import argparse
 
 import os
 import zipfile
@@ -28,11 +37,14 @@ from pathlib import Path
 import cv2
 import joblib
 import numpy as np
-import pandas as pd
 
-from sklearn.model_selection import train_test_split
+from sklearn.metrics import (
+    accuracy_score,
+    classification_report,
+    confusion_matrix,
+)
+from sklearn.model_selection import GridSearchCV, train_test_split
 from sklearn.neighbors import KNeighborsClassifier
-from sklearn.metrics import accuracy_score
 
 
 ZIP_PATH = Path("MNIST.zip")
@@ -93,7 +105,7 @@ def load_images(data_dir: Path):
     return np.asarray(rows, dtype=np.uint8), np.asarray(labels)
 
 
-def main():
+def main(tune: bool = False):
     if not ZIP_PATH.exists():
         raise FileNotFoundError(
             "MNIST.zip was not found. Put your MNIST.zip file in the "
@@ -121,14 +133,34 @@ def main():
         stratify=y,
     )
 
-    # Same model choice as the notebook.
-    knn = KNeighborsClassifier()
-    knn.fit(X_train, y_train)
+    if tune:
+        # Cross-validate on the training split only; the test split stays unseen.
+        search = GridSearchCV(
+            KNeighborsClassifier(),
+            {
+                "n_neighbors": [1, 3, 5, 7, 9],
+                "weights": ["uniform", "distance"],
+                "metric": ["euclidean", "manhattan"],
+            },
+            cv=5,
+            n_jobs=-1,
+        )
+        search.fit(X_train, y_train)
+        print(f"Best params: {search.best_params_}")
+        print(f"Best CV accuracy: {search.best_score_:.4f}")
+        knn = search.best_estimator_
+    else:
+        knn = KNeighborsClassifier()
+        knn.fit(X_train, y_train)
 
     y_pred = knn.predict(X_test)
     accuracy = accuracy_score(y_test, y_pred)
 
     print(f"Test accuracy: {accuracy:.4f}")
+    print("\nPer-class report:")
+    print(classification_report(y_test, y_pred, digits=3))
+    print("Confusion matrix (rows = true, columns = predicted):")
+    print(confusion_matrix(y_test, y_pred))
 
     # Save the model and useful metadata.
     artifacts = {
@@ -149,4 +181,10 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--tune",
+        action="store_true",
+        help="grid-search k, weights and distance metric",
+    )
+    main(tune=parser.parse_args().tune)
